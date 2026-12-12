@@ -1,135 +1,163 @@
+import { useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { PadColor } from "../models/pad";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { useRef, useState } from "react";
+import { KeyChord, PadColor } from "../models/pad";
 
 export interface LaunchpadConnection {
-    isConnected: () => Promise<boolean>,
-    connect: () => Promise<boolean>,
-    disconnect: () => Promise<boolean>,
-    registerListeners: (listeners: LaunchpadEventListeners) => Promise<void>,
-    deregisterListeners: () => void,
-    listenersRegistered: () => boolean,
-    lightControlPad: (index: number, padColor: PadColor) => Promise<boolean>,
-    lightGridPad: (x: number, y: number, padColor: PadColor) => Promise<boolean>,
+    isConnected: () => Promise<boolean>;
+    connect: () => Promise<boolean>;
+    disconnect: () => Promise<boolean>;
+    registerListeners: (listeners: LaunchpadEventListeners) => Promise<void>;
+    deregisterListeners: () => void;
+    lightControlPad: (index: number, padColor: PadColor) => Promise<boolean>;
+    lightGridPad: (x: number, y: number, padColor: PadColor) => Promise<boolean>;
+    pressKeybind: (chord: KeyChord) => Promise<boolean>;
+    releaseKeybind: (chord: KeyChord) => Promise<boolean>;
 }
 
 export interface LaunchpadEventListeners {
-    onControlPressed: (index: number) => void,
-    onControlReleased: (index: number) => void,
-    onGridPressed: (x: number, y: number) => void,
-    onGridReleased: (x: number, y: number) => void,
+    onControlPressed: (index: number) => void;
+    onControlReleased: (index: number) => void;
+    onGridPressed: (x: number, y: number) => void;
+    onGridReleased: (x: number, y: number) => void;
 }
 
 interface ControlButtonPayload {
-    index: number,
+    index: number;
 }
 
 interface GridButtonPayload {
-    x: number,
-    y: number,
+    x: number;
+    y: number;
 }
 
-export default function useLaunchpad() : LaunchpadConnection {
+export default function useLaunchpad(): LaunchpadConnection {
     const unlisteners = useRef<UnlistenFn[]>([]);
-    const cancelled = useRef(false);
+    const listenerGeneration = useRef(0);
 
-    async function isConnected() : Promise<boolean> {
+    const isConnected = useCallback(async (): Promise<boolean> => {
         try {
-            const connected: boolean = await invoke("is_connected");
-            return connected;
-            
+            return await invoke<boolean>("is_connected");
         } catch (error) {
-            console.error("isConnected: " + error);
-            return false; 
+            console.error("isConnected:", error);
+            return false;
         }
-    }
+    }, []);
 
-    async function connect() : Promise<boolean> {
+    const connect = useCallback(async (): Promise<boolean> => {
         try {
-            await invoke('connect_launchpad')
+            await invoke("connect_launchpad");
+            return true;
         } catch (error) {
-            console.error("connect: " + error)
-            return false; 
+            console.error("connect:", error);
+            return false;
         }
-        return true;
-    }
+    }, []);
 
-    async function disconnect() {
+    const disconnect = useCallback(async (): Promise<boolean> => {
         try {
-            await invoke('disconnect_launchpad')
+            await invoke("disconnect_launchpad");
+            return true;
         } catch (error) {
-            console.error("disconnect: " + error)
-            return false; 
+            console.error("disconnect:", error);
+            return false;
         }
-        return true;
-    }
+    }, []);
 
-    async function registerListeners(listeners: LaunchpadEventListeners) {
-        console.log("Registering listeners...");
-        cancelled.current = false;
-
-        const unlistens  = await Promise.all([
-            listen<ControlButtonPayload>('control-button-pressed', (event) => {
+    const registerListeners = useCallback(async (listeners: LaunchpadEventListeners): Promise<void> => {
+        const generation = ++listenerGeneration.current;
+        const results = await Promise.allSettled([
+            listen<ControlButtonPayload>("control-button-pressed", (event) => {
                 listeners.onControlPressed(event.payload.index);
             }),
-            listen<ControlButtonPayload>('control-button-released', (event) => {
+            listen<ControlButtonPayload>("control-button-released", (event) => {
                 listeners.onControlReleased(event.payload.index);
             }),
-            listen<GridButtonPayload>('button-pressed', (event) => {
+            listen<GridButtonPayload>("button-pressed", (event) => {
                 listeners.onGridPressed(event.payload.x, event.payload.y);
             }),
-            listen<GridButtonPayload>('button-released', (event) => {
+            listen<GridButtonPayload>("button-released", (event) => {
                 listeners.onGridReleased(event.payload.x, event.payload.y);
             }),
-        ]); 
+        ]);
+        const pending = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        const failure = results.find((result) => result.status === "rejected");
 
-        if (cancelled.current) {
-            unlistens.forEach((unlisten) => unlisten());
+        if (generation !== listenerGeneration.current || failure) {
+            pending.forEach((unlisten) => unlisten());
+            if (failure?.status === "rejected") throw failure.reason;
             return;
         }
 
-        unlisteners.current = unlistens;
-    }
+        unlisteners.current.forEach((unlisten) => unlisten());
+        unlisteners.current = pending;
+    }, []);
 
-    function listenersRegistered() {
-        return unlisteners.current.length == 4;
-    }
-
-    function deregisterListeners() {
-        cancelled.current = true;
+    const deregisterListeners = useCallback(() => {
+        listenerGeneration.current += 1;
         unlisteners.current.forEach((unlisten) => unlisten());
         unlisteners.current = [];
-    }
+    }, []);
 
-    async function lightControlPad(index: number, padColor: PadColor) {
+    const lightControlPad = useCallback(async (index: number, color: PadColor): Promise<boolean> => {
         try {
-            await invoke('light_control_pad', {index: index, color: padColor.toString()});
+            await invoke("light_control_pad", { index, color: color.toString() });
+            return true;
         } catch (error) {
-            console.error("lightControlPad: " + error);
-            return false; 
+            console.error("lightControlPad:", error);
+            return false;
         }
-        return true;
-    }
+    }, []);
 
-    async function lightGridPad(x: number, y: number, padColor: PadColor){
+    const lightGridPad = useCallback(async (x: number, y: number, color: PadColor): Promise<boolean> => {
         try {
-            await invoke('light_grid_pad', {x: x, y: y, color: padColor.toString()});
+            await invoke("light_grid_pad", { x, y, color: color.toString() });
+            return true;
         } catch (error) {
-            console.error("lightGridPad: " + error);
-            return false; 
+            console.error("lightGridPad:", error);
+            return false;
         }
-        return true;
-    }
+    }, []);
 
-    return {
+    const pressKeybind = useCallback(async (chord: KeyChord): Promise<boolean> => {
+        try {
+            await invoke("press_keybind", { modifiers: chord.modifiers, key: chord.key });
+            return true;
+        } catch (error) {
+            console.error("pressKeybind:", error);
+            return false;
+        }
+    }, []);
+
+    const releaseKeybind = useCallback(async (chord: KeyChord): Promise<boolean> => {
+        try {
+            await invoke("release_keybind", { modifiers: chord.modifiers, key: chord.key });
+            return true;
+        } catch (error) {
+            console.error("releaseKeybind:", error);
+            return false;
+        }
+    }, []);
+
+    return useMemo(() => ({
         isConnected,
         connect,
         disconnect,
         registerListeners,
         deregisterListeners,
-        listenersRegistered,
         lightControlPad,
         lightGridPad,
-    };
+        pressKeybind,
+        releaseKeybind,
+    }), [
+        isConnected,
+        connect,
+        disconnect,
+        registerListeners,
+        deregisterListeners,
+        lightControlPad,
+        lightGridPad,
+        pressKeybind,
+        releaseKeybind,
+    ]);
 }

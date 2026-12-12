@@ -1,6 +1,1 @@
-export enum ActionType {
-    None,
-    Keybind,
-    Soundboard,
-    Command
-}
+export type ActionType = "none" | "keybind" | "soundboard" | "command";
