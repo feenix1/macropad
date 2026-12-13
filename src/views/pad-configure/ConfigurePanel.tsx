@@ -9,24 +9,36 @@ import {
     padColorToCssVar,
 } from "../../models/pad";
 
-export default function ConfigurePanel({ selectedPad, onConfigUpdate }: {
-    selectedPad: Pad | null;
+export default function ConfigurePanel({ selectedPads, onConfigUpdate }: {
+    selectedPads: Pad[];
     onConfigUpdate: (patch: Partial<Pick<Pad, "color" | "label" | "action">>) => void;
 }) {
+    const firstPad = selectedPads[0];
+    const labelIsShared = firstPad !== undefined && selectedPads.every((pad) => pad.label === firstPad.label);
+    const colorIsShared = firstPad !== undefined && selectedPads.every((pad) => pad.color === firstPad.color);
+    const actionKindIsShared = firstPad !== undefined
+        && selectedPads.every((pad) => pad.action.kind === firstPad.action.kind);
+    const actionKind = firstPad && actionKindIsShared ? firstPad.action.kind : null;
+    const firstKeybind = firstPad?.action.kind === "keybind" ? firstPad.action : null;
+    const keybindIsShared = firstKeybind !== null && selectedPads.every((pad) =>
+        pad.action.kind === "keybind" && areChordsEqual(pad.action.chord, firstKeybind.chord),
+    );
+
     function updateAction(action: PadAction) {
         onConfigUpdate({ action });
     }
 
     return (
         <div className="configure-panel">
-            <h1>Configure Pad</h1>
-            {selectedPad ? (
+            <h1>{selectedPads.length > 1 ? `Configure ${selectedPads.length} Pads` : "Configure Pad"}</h1>
+            {firstPad ? (
                 <>
                     <div>
                         <p>Label</p>
                         <input
                             type="text"
-                            value={selectedPad.label}
+                            value={labelIsShared ? firstPad.label : ""}
+                            placeholder={labelIsShared ? "" : "Multiple values"}
                             onChange={(event) => onConfigUpdate({ label: event.target.value })}
                         />
                     </div>
@@ -36,7 +48,7 @@ export default function ConfigurePanel({ selectedPad, onConfigUpdate }: {
                             {(["none", "keybind", "soundboard", "command"] as ActionType[]).map((kind) => (
                                 <button
                                     key={kind}
-                                    className={selectedPad.action.kind === kind ? "selected" : ""}
+                                    className={actionKind === kind ? "selected" : ""}
                                     onClick={() => updateAction(actionTypeToAction(kind))}
                                 >
                                     {kind === "none" ? "None" : kind[0].toUpperCase() + kind.slice(1)}
@@ -53,28 +65,33 @@ export default function ConfigurePanel({ selectedPad, onConfigUpdate }: {
                                     <ColorOption
                                         key={color}
                                         color={color}
-                                        selected={selectedPad.color === color}
+                                        selected={colorIsShared && firstPad.color === color}
                                         onClick={() => onConfigUpdate({ color })}
                                     />
                                 );
                             })}
                         </div>
                     </div>
-                    {selectedPad.action.kind === "keybind" && (
+                    {actionKind === "keybind" && firstKeybind && (
                         <KeybindEditor
-                            chord={selectedPad.action.chord}
+                            chord={keybindIsShared ? firstKeybind.chord : null}
+                            mixed={!keybindIsShared}
                             onChange={(chord) => updateAction({ kind: "keybind", chord })}
                         />
                     )}
-                    {selectedPad.action.kind === "soundboard" && <p>Soundboard actions are not implemented yet.</p>}
-                    {selectedPad.action.kind === "command" && <p>Command actions are not implemented yet.</p>}
+                    {actionKind === "soundboard" && <p>Soundboard actions are not implemented yet.</p>}
+                    {actionKind === "command" && <p>Command actions are not implemented yet.</p>}
                 </>
-            ) : <p>No pad selected</p>}
+            ) : <p>No pads selected</p>}
         </div>
     );
 }
 
-function KeybindEditor({ chord, onChange }: { chord: KeyChord | null; onChange: (chord: KeyChord) => void }) {
+function KeybindEditor({ chord, mixed, onChange }: {
+    chord: KeyChord | null;
+    mixed: boolean;
+    onChange: (chord: KeyChord) => void;
+}) {
     function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
         const key = normalizeKey(event.key);
         if (!key || ["control", "shift", "alt", "meta"].includes(key)) return;
@@ -95,13 +112,25 @@ function KeybindEditor({ chord, onChange }: { chord: KeyChord | null; onChange: 
                 type="text"
                 name="keybind"
                 aria-label="Keybind"
-                placeholder="Focus and press a key combination"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                placeholder={mixed ? "Multiple keybinds" : "Focus and press a key combination"}
                 value={chord ? [...chord.modifiers, chord.key].map(formatKey).join(" + ") : ""}
                 onKeyDown={handleKeyDown}
                 onChange={() => undefined}
             />
         </div>
     );
+}
+
+function areChordsEqual(left: KeyChord | null, right: KeyChord | null): boolean {
+    return left === null
+        ? right === null
+        : right !== null
+            && left.key === right.key
+            && left.modifiers.length === right.modifiers.length
+            && left.modifiers.every((modifier, index) => modifier === right.modifiers[index]);
 }
 
 function normalizeKey(key: string): string | null {

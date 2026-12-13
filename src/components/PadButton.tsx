@@ -4,7 +4,7 @@ export default function PadButton({ pad, selected, round, onClick }: {
     pad: Pad;
     selected: boolean;
     round: boolean;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
     const className = `pad-button ${selected ? "selected " : ""}${round ? "round" : ""}`;
     return (

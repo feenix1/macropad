@@ -27,11 +27,21 @@ function App() {
     }
   }, [padState.controlPads, padState.gridPads, connectionStatus.kind, padActions]);
 
-  const anyPadsSelected = padState.selectedGridIndices.length > 0;
+  const selectedPads = padState.selectedGridIndices
+    .map((index) => padState.gridPads[index])
+    .filter((pad): pad is Pad => pad != null);
 
   function handleConfigUpdate(patch: Partial<Pick<Pad, "color" | "label" | "action">>) {
-    if (!anyPadsSelected) return;
-    dispatch({ type: "update-pads", position: anyPadsSelected.position, patch });
+    if (selectedPads.length === 0) return;
+    dispatch({ type: "update-pads", indices: padState.selectedGridIndices, patch });
+  }
+
+  function handlePadClick(index: number, event: React.MouseEvent<HTMLButtonElement>) {
+    if (event.ctrlKey || event.shiftKey) {
+      dispatch({ type: "toggle-grid-pad", index });
+    } else {
+      dispatch({ type: "select-grid-pad", index });
+    }
   }
 
   return (
@@ -50,14 +60,14 @@ function App() {
             <PadButton
               key={index}
               pad={pad}
-              selected={index === padState.selectedPads}
+              selected={padState.selectedGridIndices.includes(index)}
               round={index % 9 === 8}
-              onClick={() => dispatch({ type: "select-grid-pad", index })}
+              onClick={(event) => handlePadClick(index, event)}
             />
           ))}
         </div>
       </div>
-      <ConfigurePanel selectedPad={anyPadsSelected} onConfigUpdate={handleConfigUpdate} />
+      <ConfigurePanel selectedPads={selectedPads} onConfigUpdate={handleConfigUpdate} />
     </main>
   );
 }

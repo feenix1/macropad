@@ -8,9 +8,8 @@ export interface PadState {
 
 export type PadStateEvent =
     | { type: "select-grid-pad"; index: number }
-    | { type: "deselect-grid-pad"; index: number }
-    | { type: "deselect-all-pads" }
-    | { type: "update-pads"; position: PadPosition; patch: Partial<Pick<Pad, "color" | "label" | "action">> };
+    | { type: "toggle-grid-pad"; index: number }
+    | { type: "update-pads"; indices: number[]; patch: Partial<Pick<Pad, "color" | "label" | "action">> };
 
 export function createInitialPadState(): PadState {
     return {
@@ -23,20 +22,22 @@ export function createInitialPadState(): PadState {
 export function padStateReducer(state: PadState, event: PadStateEvent): PadState {
     switch (event.type) {
         case "select-grid-pad":
-            return { ...state, selectedGridIndices: [...state.selectedGridIndices, event.index] };
-        case "deselect-grid-pad":
-            return { ...state, selectedGridIndices: state.selectedGridIndices.filter((i) => i !== event.index) };
-        case "deselect-all-pads":
-            return { ...state, selectedGridIndices: [] };
+            return { ...state, selectedGridIndices: [event.index] };
+        case "toggle-grid-pad":
+            return {
+                ...state,
+                selectedGridIndices: state.selectedGridIndices.includes(event.index)
+                    ? state.selectedGridIndices.filter((index) => index !== event.index)
+                    : [...state.selectedGridIndices, event.index],
+            };
         case "update-pads": {
-            const update = (pads: Pad[]) => pads.map((pad) =>
-                padPositionKey(pad.position) === padPositionKey(event.position)
-                    ? { ...pad, ...event.patch }
-                    : pad,
-            );
-            return event.position.kind === "grid"
-                ? { ...state, gridPads: update(state.gridPads) }
-                : { ...state, controlPads: update(state.controlPads) };
+            const selectedIndices = new Set(event.indices);
+            return {
+                ...state,
+                gridPads: state.gridPads.map((pad, index) =>
+                    selectedIndices.has(index) ? { ...pad, ...event.patch } : pad,
+                ),
+            };
         }
     }
 }
